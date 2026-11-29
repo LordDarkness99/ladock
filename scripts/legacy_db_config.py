@@ -189,6 +189,38 @@ def update_codeigniter_config(service_dir: Path) -> bool:
     return changed
 
 
+def _replace_mysql_block(content: str, repl_fn) -> str:
+    match = re.search(r"['\"]mysql['\"]\s*=>\s*(?:array\s*\(|\[)", content)
+    if not match:
+        return content
+    start = match.start()
+    open_char = content[match.end() - 1]
+    close_char = ")" if open_char == "(" else "]"
+
+    depth = 0
+    end = -1
+    for i in range(match.end() - 1, len(content)):
+        ch = content[i]
+        if ch == open_char:
+            depth += 1
+        elif ch == close_char:
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+    if end == -1:
+        return re.sub(
+            r"['\"]mysql['\"]\s*=>\s*(?:array\s*\(|\[)[\s\S]*?(?:\)|\])",
+            lambda m: repl_fn(m.group(0)),
+            content,
+            count=1,
+        )
+
+    block = content[start:end]
+    new_block = repl_fn(block)
+    return content[:start] + new_block + content[end:]
+
+
 def update_laravel_config(service_dir: Path, env_path: Path) -> bool:
     env_values = read_env_file(env_path)
     required = ("DB_HOST", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD")
@@ -206,9 +238,10 @@ def update_laravel_config(service_dir: Path, env_path: Path) -> bool:
             content = config_path.read_text(encoding="utf-8", errors="ignore")
             original = content
 
-            def repl_mysql_block(match):
-                block = match.group(0)
-                is_modern = c_dir.name == "config"
+            # Laravel 5+ is under (service_dir / "config"), whereas Laravel 4 is under (service_dir / "app/config")
+            is_modern = (service_dir / "config").is_dir() and config_path.is_relative_to(service_dir / "config")
+
+            def repl_mysql_block(block: str) -> str:
                 if is_modern:
                     block = re.sub(r"(['\"]host['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\)|env\([^)]+\))", rf"\1env('DB_HOST', {json.dumps(env_values['DB_HOST'])})", block)
                     block = re.sub(r"(['\"]database['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\)|env\([^)]+\))", rf"\1env('DB_DATABASE', {json.dumps(env_values['DB_DATABASE'])})", block)
@@ -218,20 +251,17 @@ def update_laravel_config(service_dir: Path, env_path: Path) -> bool:
                         if "'port'" in block or '"port"' in block:
                             block = re.sub(r"(['\"]port['\"]\s*=>\s*)(['\"][^'\"]*['\"]|\d+|getenv\([^)]+\)|env\([^)]+\))", rf"\1env('DB_PORT', {int(env_values['DB_PORT'])})", block)
                 else:
-                    block = re.sub(r"(['\"]host['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\))", rf"\1{json.dumps(env_values['DB_HOST'])}", block)
-                    block = re.sub(r"(['\"]database['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\))", rf"\1{json.dumps(env_values['DB_DATABASE'])}", block)
-                    block = re.sub(r"(['\"]username['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\))", rf"\1{json.dumps(env_values['DB_USERNAME'])}", block)
-                    block = re.sub(r"(['\"]password['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\))", rf"\1{json.dumps(env_values['DB_PASSWORD'])}", block)
+                    # Laravel 4 does NOT have env() helper; use literal values
+                    block = re.sub(r"(['\"]host['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\)|env\([^)]+\))", rf"\1{json.dumps(env_values['DB_HOST'])}", block)
+                    block = re.sub(r"(['\"]database['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\)|env\([^)]+\))", rf"\1{json.dumps(env_values['DB_DATABASE'])}", block)
+                    block = re.sub(r"(['\"]username['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\)|env\([^)]+\))", rf"\1{json.dumps(env_values['DB_USERNAME'])}", block)
+                    block = re.sub(r"(['\"]password['\"]\s*=>\s*)(['\"][^'\"]*['\"]|getenv\([^)]+\)|env\([^)]+\))", rf"\1{json.dumps(env_values['DB_PASSWORD'])}", block)
                     if env_values.get("DB_PORT"):
                         if "'port'" in block or '"port"' in block:
-                            block = re.sub(r"(['\"]port['\"]\s*=>\s*)(['\"][^'\"]*['\"]|\d+|getenv\([^)]+\))", rf"\1{int(env_values['DB_PORT'])}", block)
+                            block = re.sub(r"(['\"]port['\"]\s*=>\s*)(['\"][^'\"]*['\"]|\d+|getenv\([^)]+\)|env\([^)]+\))", rf"\1{int(env_values['DB_PORT'])}", block)
                 return block
 
-            updated = re.sub(
-                r"['\"]mysql['\"]\s*=>\s*(?:array\s*\(|\[)[\s\S]*?(?:\)|\])",
-                repl_mysql_block,
-                content,
-            )
+            updated = _replace_mysql_block(content, repl_mysql_block)
 
             if updated != original:
                 config_path.write_text(updated, encoding="utf-8")
@@ -414,8 +444,8 @@ def main() -> None:
         changed = False
         if (service_dir / "application/config/database.php").is_file():
             changed = update_codeigniter_config(service_dir) or changed
-        if (service_dir / "app/config/database.php").is_file():
-            changed = update_laravel4_config(service_dir, args.env) or changed
+        if (service_dir / "app/config/database.php").is_file() or (service_dir / "config/database.php").is_file():
+            changed = update_laravel_config(service_dir, args.env) or changed
         if symfony_config.is_file():
             changed = update_symfony1_config(symfony_config, args.env) or changed
         if args.allow_http:

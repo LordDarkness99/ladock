@@ -993,7 +993,8 @@ if [[ "$DEPLOY_MODE" == "monolith" ]]; then
             composer update --no-interaction --prefer-dist --optimize-autoloader --ignore-platform-reqs
         else
           echo '⚠️  Composer install standar gagal, mencoba fallback dengan --ignore-platform-reqs...'
-          composer install --no-interaction --prefer-dist --optimize-autoloader --ignore-platform-reqs || exit 1
+          composer install --no-interaction --prefer-dist --optimize-autoloader --ignore-platform-reqs || \
+            composer install --no-interaction --prefer-dist --optimize-autoloader --no-scripts || exit 1
         fi
       fi
     fi

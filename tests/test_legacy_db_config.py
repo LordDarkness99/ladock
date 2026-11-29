@@ -203,3 +203,91 @@ def test_disables_hardcoded_https_redirect_in_entrypoint(tmp_path: Path):
     assert "header('Location: web');" in updated
     assert not disable_local_https_redirects(tmp_path)
 
+
+def test_laravel4_database_config_uses_literal_values_not_env(tmp_path: Path):
+    from scripts.legacy_db_config import update_laravel_config
+
+    service_dir = tmp_path / "laravel4_app"
+    config_dir = service_dir / "app/config"
+    config_dir.mkdir(parents=True)
+    db_file = config_dir / "database.php"
+    db_file.write_text(
+        "<?php\n"
+        "return array(\n"
+        "    'connections' => array(\n"
+        "        'mysql' => array(\n"
+        "            'driver'    => 'mysql',\n"
+        "            'host'      => 'localhost',\n"
+        "            'database'  => 'old_db',\n"
+        "            'username'  => 'old_user',\n"
+        "            'password'  => 'old_pass',\n"
+        "            'charset'   => 'utf8',\n"
+        "        ),\n"
+        "    ),\n"
+        ");\n",
+        encoding="utf-8",
+    )
+    env_file = service_dir / ".env"
+    env_file.write_text(
+        'DB_HOST="ladock_mysql"\n'
+        'DB_DATABASE="l4_db"\n'
+        'DB_USERNAME="l4_user"\n'
+        'DB_PASSWORD="l4_password"\n'
+        'DB_PORT="3306"\n',
+        encoding="utf-8",
+    )
+
+    assert update_laravel_config(service_dir, env_file)
+    updated = db_file.read_text(encoding="utf-8")
+    assert "env(" not in updated
+    assert "'host'      => \"ladock_mysql\"" in updated
+    assert "'database'  => \"l4_db\"" in updated
+    assert "'username'  => \"l4_user\"" in updated
+    assert "'password'  => \"l4_password\"" in updated
+
+
+def test_laravel5_database_config_uses_env_and_handles_nested_arrays(tmp_path: Path):
+    from scripts.legacy_db_config import update_laravel_config
+
+    service_dir = tmp_path / "laravel5_app"
+    config_dir = service_dir / "config"
+    config_dir.mkdir(parents=True)
+    db_file = config_dir / "database.php"
+    db_file.write_text(
+        "<?php\n"
+        "return [\n"
+        "    'connections' => [\n"
+        "        'mysql' => [\n"
+        "            'driver' => 'mysql',\n"
+        "            'host' => 'localhost',\n"
+        "            'port' => '3306',\n"
+        "            'database' => 'old_l5_db',\n"
+        "            'username' => 'old_l5_user',\n"
+        "            'password' => 'old_l5_pass',\n"
+        "            'options' => [\n"
+        "                PDO::ATTR_EMULATE_PREPARES => true,\n"
+        "            ],\n"
+        "        ],\n"
+        "    ],\n"
+        "];\n",
+        encoding="utf-8",
+    )
+    env_file = service_dir / ".env"
+    env_file.write_text(
+        'DB_HOST="ladock_mysql"\n'
+        'DB_DATABASE="l5_db"\n'
+        'DB_USERNAME="l5_user"\n'
+        'DB_PASSWORD="l5_password"\n'
+        'DB_PORT="3306"\n',
+        encoding="utf-8",
+    )
+
+    assert update_laravel_config(service_dir, env_file)
+    updated = db_file.read_text(encoding="utf-8")
+    assert "env('DB_HOST', \"ladock_mysql\")" in updated
+    assert "env('DB_DATABASE', \"l5_db\")" in updated
+    assert "env('DB_USERNAME', \"l5_user\")" in updated
+    assert "env('DB_PASSWORD', \"l5_password\")" in updated
+    assert "PDO::ATTR_EMULATE_PREPARES" in updated
+
+
