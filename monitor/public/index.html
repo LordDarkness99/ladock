@@ -4,19 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>LaDock Control Center & Monitoring</title>
+  <meta name="theme-color" content="#f4f6f8">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Lewati navigasi</a>
   <div class="app-layout">
-    <!-- Top Navigation -->
     <header class="topbar">
       <div class="topbar-left">
         <div class="brand">
           <div class="brand-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
               <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
               <line x1="12" y1="22.08" x2="12" y2="12"></line>
@@ -24,44 +25,75 @@
           </div>
           <div class="brand-text">
             <div class="brand-title">LaDock Control Center</div>
-            <div class="brand-sub">cPanel Migration & Automation v3.0</div>
+            <div class="brand-sub">Panel operasi infrastruktur</div>
           </div>
-        </div>
-        <div class="status-indicator-pill" id="global-status-pill">
-          <span class="status-dot pulsing"></span>
-          <span id="global-status-text">Memuat status...</span>
         </div>
       </div>
 
-      <!-- Navigation Tabs -->
-      <nav class="nav-tabs">
-        <button class="nav-tab active" data-tab="tab-overview">Overview</button>
-        <button class="nav-tab" data-tab="tab-deploy">Deploy Hub</button>
-        <button class="nav-tab" data-tab="tab-apps">Aplikasi</button>
-        <button class="nav-tab" data-tab="tab-database">DB Sentral</button>
-        <button class="nav-tab" data-tab="tab-config">Konfigurasi</button>
-        <button class="nav-tab" data-tab="tab-logs">Logs & Riwayat</button>
-      </nav>
-
       <div class="topbar-right">
-        <button id="btn-manual-refresh" class="btn-icon" title="Refresh Sekarang">
-          <svg id="refresh-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <div class="status-indicator-pill" id="global-status-pill">
+          <span class="status-dot pulsing" aria-hidden="true"></span>
+          <span id="global-status-text">Memuat status...</span>
+        </div>
+        <button id="btn-manual-refresh" class="btn-icon" title="Refresh Sekarang" aria-label="Refresh dashboard">
+          <svg id="refresh-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path>
           </svg>
         </button>
       </div>
     </header>
 
-    <!-- Main Content Area -->
-    <main class="main-container">
+    <div class="app-shell">
+      <aside class="sidebar">
+        <p class="sidebar-label">Workspace</p>
+        <nav class="nav-tabs" aria-label="Navigasi utama">
+          <button class="nav-tab active" type="button" data-tab="tab-overview" aria-controls="tab-overview" aria-current="page">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg>
+            <span>Overview</span>
+          </button>
+          <button class="nav-tab" type="button" data-tab="tab-deploy" aria-controls="tab-deploy">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3.5c3.8 2.2 6 5.3 6 9.2v4.8l-6-2-6 2v-4.8c0-3.9 2.2-7 6-9.2Z"></path><path d="m8 17.5-1.5 3 5.5-1 5.5 1-1.5-3M12 8.5v4"></path><circle cx="12" cy="7" r=".8" fill="currentColor"></circle></svg>
+            <span>Deploy Hub</span>
+          </button>
+          <button class="nav-tab" type="button" data-tab="tab-apps" aria-controls="tab-apps">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><path d="M3.5 9h17M8 9v10.5"></path></svg>
+            <span>Aplikasi</span>
+          </button>
+          <button class="nav-tab" type="button" data-tab="tab-database" aria-controls="tab-database">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="8" ry="3"></ellipse><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>
+            <span>DB Sentral</span>
+          </button>
+          <button class="nav-tab" type="button" data-tab="tab-config" aria-controls="tab-config">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3"></path><circle cx="15" cy="6" r="2"></circle><circle cx="9" cy="12" r="2"></circle><circle cx="15" cy="18" r="2"></circle></svg>
+            <span>Konfigurasi</span>
+          </button>
+          <button class="nav-tab" type="button" data-tab="tab-logs" aria-controls="tab-logs">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5h16M4 12h16M4 18.5h16"></path><circle cx="7" cy="5.5" r=".7" fill="currentColor"></circle><circle cx="7" cy="12" r=".7" fill="currentColor"></circle><circle cx="7" cy="18.5" r=".7" fill="currentColor"></circle></svg>
+            <span>Logs & Riwayat</span>
+          </button>
+        </nav>
+        <div class="sidebar-footer">
+          <span class="sidebar-footer-mark" aria-hidden="true"></span>
+          <div><strong>LaDock instance</strong><small>Lingkungan lokal</small></div>
+        </div>
+      </aside>
+
+      <main class="main-container" id="main-content" tabindex="-1">
 
       <!-- ==================== TAB 1: OVERVIEW ==================== -->
       <div class="tab-pane active" id="tab-overview">
+        <header class="page-heading">
+          <div>
+            <p class="eyebrow">Ringkasan sistem</p>
+            <h1>Overview</h1>
+            <p class="page-intro">Kondisi container, layanan, dan database dalam satu tampilan.</p>
+          </div>
+        </header>
         <!-- Database Sentral Banner -->
         <section class="central-db-banner" id="central-db-card">
           <div class="db-banner-content">
             <div class="db-banner-icon">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
                 <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
                 <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
@@ -131,15 +163,26 @@
           </div>
         </section>
 
-        <!-- Quick Access Shortcuts -->
-        <section class="shortcuts-strip">
-          <div class="strip-label">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-            </svg>
-            <span>Akses Web Service:</span>
+        <section class="section-card service-access-section" aria-labelledby="service-access-title">
+          <div class="service-access-header">
+            <div class="service-access-heading">
+              <h2 class="section-title" id="service-access-title">Akses Web Service</h2>
+              <p class="section-caption">Cari layanan berdasarkan nama, alamat, atau port.</p>
+            </div>
+            <div class="service-access-tools">
+              <label class="sr-only" for="filter-service-input">Cari layanan web berdasarkan nama, alamat, atau port</label>
+              <div class="service-search-field">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="m20 20-4-4"></path>
+                </svg>
+                <input type="search" id="filter-service-input" placeholder="Cari layanan..." autocomplete="off">
+              </div>
+              <span class="service-access-count" id="quick-links-count" aria-live="polite" aria-atomic="true"></span>
+            </div>
           </div>
-          <div class="strip-items" id="quick-links-container"></div>
+          <div class="service-links-grid" id="quick-links-container" role="list" aria-label="Daftar layanan web"></div>
+          <p class="service-links-empty" id="quick-links-empty" role="status" hidden></p>
         </section>
 
         <!-- Container Grid -->
@@ -147,7 +190,8 @@
           <div class="section-header">
             <h2 class="section-title">Status Container Docker</h2>
             <div class="search-box">
-              <input type="text" id="filter-container-input" placeholder="Filter container...">
+              <label class="sr-only" for="filter-container-input">Cari container berdasarkan nama atau image</label>
+              <input type="search" id="filter-container-input" placeholder="Cari container...">
             </div>
           </div>
           <div class="table-responsive">
@@ -172,6 +216,13 @@
 
       <!-- ==================== TAB 2: DEPLOY HUB ==================== -->
       <div class="tab-pane" id="tab-deploy">
+        <header class="page-heading">
+          <div>
+            <p class="eyebrow">Rilis & migrasi</p>
+            <h1>Deploy Hub</h1>
+            <p class="page-intro">Jalankan deployment, pantau log, dan lanjutkan checkpoint dari satu tempat.</p>
+          </div>
+        </header>
         <div class="grid-2col">
           <!-- Form Deploy -->
           <div class="section-card">
@@ -180,21 +231,22 @@
 
             <form id="deploy-form" onsubmit="handleDeploySubmit(event)">
               <!-- Upload Arsip Box -->
-              <div class="upload-dropzone" id="dropzone" onclick="document.getElementById('archive-file-input').click()">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <button type="button" class="upload-dropzone" id="dropzone" aria-controls="archive-file-input" onclick="document.getElementById('archive-file-input').click()">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                   <polyline points="17 8 12 3 7 8"></polyline>
                   <line x1="12" y1="3" x2="12" y2="15"></line>
                 </svg>
                 <div class="dropzone-text">
-                  <strong>Klik untuk upload satu atau beberapa</strong> arsip <code>.zip</code>, <code>.tar.gz</code>, atau <code>cpmove</code>
+                  <strong>Pilih satu atau beberapa arsip</strong>
+                  <span>.zip, .tar.gz, atau cpmove</span>
                 </div>
                 <div class="dropzone-sub" id="upload-status-text">Proteksi Zip-Slip & Corrupt Check diaktifkan</div>
-                <input type="file" id="archive-file-input" style="display: none;" accept=".zip,.tar.gz,.tgz,.tar" multiple onchange="handleFileUpload(event)">
-              </div>
+              </button>
+              <input type="file" id="archive-file-input" class="visually-hidden" tabindex="-1" aria-label="Pilih arsip untuk diunggah" accept=".zip,.tar.gz,.tgz,.tar" multiple onchange="handleFileUpload(event)">
 
               <div class="form-group">
-                <label>Arsip yang Diupload (satu path per baris):</label>
+                <label for="deploy-archive-path">Arsip yang Diupload <span>(satu path per baris)</span></label>
                 <textarea id="deploy-archive-path" rows="3" placeholder="/path/ke/archive-satu.zip&#10;/path/ke/archive-dua.tar.gz"></textarea>
                 <small>Semua arsip di daftar ini akan di-deploy berurutan.</small>
               </div>
@@ -202,14 +254,14 @@
               <div class="form-divider"><span>ATAU</span></div>
 
               <div class="form-group">
-                <label>Path Folder Project Lokal (satu path per baris):</label>
+                <label for="deploy-project-path">Path Folder Project Lokal <span>(satu path per baris)</span></label>
                 <textarea id="deploy-project-path" rows="4" placeholder="/home/nizar/Documents/.../app-folder&#10;/home/nizar/Documents/.../app-lainnya"></textarea>
                 <small>Beberapa folder akan di-deploy berurutan dengan opsi yang sama.</small>
               </div>
 
               <div class="form-row">
                 <div class="form-group">
-                  <label>HTTP Port:</label>
+                  <label for="deploy-http-port">HTTP Port</label>
                   <div class="port-input-row">
                     <input type="number" id="deploy-http-port" min="1024" max="65535" placeholder="Otomatis (mulai 8080)">
                     <button type="button" class="btn btn-sm btn-outline" id="btn-check-port" onclick="checkDeployPort()">Cek Port</button>
@@ -217,18 +269,18 @@
                   <small id="deploy-port-status" role="status">Port kosong dipilih otomatis mulai 8080; port berikutnya naik +1.</small>
                 </div>
                 <div class="form-group">
-                  <label>MySQL Port (Sentral):</label>
+                  <label for="deploy-db-port">MySQL Port (Sentral)</label>
                   <input type="number" id="deploy-db-port" value="3310" readonly>
                 </div>
                 <div class="form-group">
-                  <label>PHP Versi (Opsional):</label>
+                  <label for="deploy-php-ver">PHP Versi <span>(opsional)</span></label>
                   <input type="text" id="deploy-php-ver" placeholder="Auto-detect">
                 </div>
               </div>
 
               <div class="form-row">
                 <div class="form-group">
-                  <label>Mode:</label>
+                  <label for="deploy-mode">Mode Deployment</label>
                   <select id="deploy-mode">
                     <option value="">Auto (Monolith / Microservices)</option>
                     <option value="monolith">Monolith (Clean Structure)</option>
@@ -236,7 +288,7 @@
                   </select>
                 </div>
                 <div class="form-group">
-                  <label>Batas Memori per Service:</label>
+                  <label for="deploy-memory-limit">Batas Memori per Service</label>
                   <input type="text" id="deploy-memory-limit" placeholder="Default: 512M (contoh custom: 1G)">
                 </div>
                 <div class="form-group checkbox-group">
@@ -265,6 +317,7 @@
                 <span>Live Deployment Terminal Output (SSE)</span>
               </div>
               <button class="btn-sm btn-ghost" onclick="clearDeployLogs()">Bersihkan</button>
+              <button class="btn-sm btn-outline text-danger" id="btn-cancel-deploy" onclick="cancelCurrentDeployment()" hidden>Batalkan Deploy</button>
             </div>
             <div class="deploy-progress" id="deploy-progress" hidden>
               <div class="deploy-progress-row">
@@ -282,6 +335,13 @@
 
       <!-- ==================== TAB 3: DAFTAR APLIKASI ==================== -->
       <div class="tab-pane" id="tab-apps">
+        <header class="page-heading">
+          <div>
+            <p class="eyebrow">Layanan terpasang</p>
+            <h1>Aplikasi</h1>
+            <p class="page-intro">Kelola aplikasi yang berjalan dan tindakan deployment terkait.</p>
+          </div>
+        </header>
         <section class="section-card">
           <div class="section-header">
             <div>
@@ -298,10 +358,17 @@
 
       <!-- ==================== TAB 4: DATABASE SENTRAL ==================== -->
       <div class="tab-pane" id="tab-database">
+        <header class="page-heading">
+          <div>
+            <p class="eyebrow">Penyimpanan & backup</p>
+            <h1>Database sentral</h1>
+            <p class="page-intro">Kelola backup database aplikasi dan periksa file dump yang tersedia.</p>
+          </div>
+        </header>
         <div class="grid-2col">
           <!-- Central DB Info & Actions -->
           <div class="section-card">
-            <h2 class="section-title">🗄️ Manajemen Database Sentral (MySQL 8.0)</h2>
+            <h2 class="section-title">Manajemen Database Sentral <span class="section-caption">MySQL 8.0</span></h2>
             <div class="info-alert">
               <strong>Info Volume Docker:</strong> Data fisik database disimpan secara aman di Docker Named Volume <code>ladock_db_central_data</code> untuk performa I/O maksimal dan keamanan InnoDB. Seluruh dump SQL diekspor dan diorganisir secara rapi di <code>mysql/db/&lt;app_name&gt;/</code>.
             </div>
@@ -309,6 +376,7 @@
             <div class="db-actions-box">
               <h3>Backup Database Aplikasi ke <code>mysql/db/&lt;app&gt;/</code></h3>
               <div class="form-row">
+                <label class="sr-only" for="backup-app-name">Nama aplikasi untuk backup</label>
                 <input type="text" id="backup-app-name" placeholder="Nama aplikasi (contoh: campuscare)">
                 <button class="btn btn-primary" onclick="triggerDbBackup()">Dump Database</button>
               </div>
@@ -317,6 +385,7 @@
             <div class="db-actions-box" style="margin-top: 1.5rem;">
               <h3>Restore Database dari <code>mysql/db/&lt;app&gt;/data.sql</code></h3>
               <div class="form-row">
+                <label class="sr-only" for="restore-app-name">Nama aplikasi untuk restore</label>
                 <input type="text" id="restore-app-name" placeholder="Nama aplikasi">
                 <button class="btn btn-warning" onclick="triggerDbRestore()">Restore Database</button>
               </div>
@@ -335,13 +404,21 @@
 
       <!-- ==================== TAB 5: KONFIGURASI ==================== -->
       <div class="tab-pane" id="tab-config">
+        <header class="page-heading">
+          <div>
+            <p class="eyebrow">Pengaturan instance</p>
+            <h1>Konfigurasi</h1>
+            <p class="page-intro">Perbarui pengaturan runtime dan kredensial database sentral.</p>
+          </div>
+        </header>
         <div class="grid-2col">
           <div class="section-card">
             <div class="section-header">
               <h2 class="section-title">config.json</h2>
               <button class="btn btn-sm btn-primary" onclick="saveConfig()">Simpan config.json</button>
             </div>
-            <textarea class="code-editor" id="config-json-editor" rows="18"></textarea>
+            <label class="sr-only" for="config-json-editor">Isi config.json</label>
+            <textarea class="code-editor" id="config-json-editor" rows="18" spellcheck="false"></textarea>
           </div>
 
           <div class="section-card">
@@ -349,10 +426,10 @@
               <h2 class="section-title">.ladock_db.env & Summaries</h2>
               <button class="btn btn-sm btn-primary" onclick="saveEnv()">Simpan .env</button>
             </div>
-            <label class="form-label">Konfigurasi Environment DB Sentral (.ladock_db.env):</label>
-            <textarea class="code-editor" id="env-editor" rows="7"></textarea>
+            <label class="form-label" for="env-editor">Konfigurasi Environment DB Sentral (.ladock_db.env)</label>
+            <textarea class="code-editor" id="env-editor" rows="7" spellcheck="false"></textarea>
 
-            <label class="form-label" style="margin-top: 1rem;">Ringkasan Komponen (.documentapps/summaries.json):</label>
+            <h3 class="form-label summary-label">Ringkasan Komponen (.documentapps/summaries.json)</h3>
             <pre class="code-preview" id="summaries-preview" style="max-height: 250px; overflow-y: auto;">Memuat summaries.json...</pre>
           </div>
         </div>
@@ -360,18 +437,27 @@
 
       <!-- ==================== TAB 6: LOGS & RIWAYAT ==================== -->
       <div class="tab-pane" id="tab-logs">
+        <header class="page-heading">
+          <div>
+            <p class="eyebrow">Observabilitas</p>
+            <h1>Logs & Riwayat</h1>
+            <p class="page-intro">Pantau output container dan status deployment sebelumnya.</p>
+          </div>
+        </header>
         <div class="grid-2col">
           <!-- Realtime Logs Viewer -->
           <div class="section-card">
             <div class="section-header">
               <h2 class="section-title">Realtime Container Logs</h2>
               <div class="log-controls">
+                <label class="sr-only" for="log-container-select">Pilih container untuk melihat log</label>
                 <select id="log-container-select" onchange="startContainerLogStream()"></select>
                 <button class="btn btn-sm btn-outline" onclick="downloadSelectedLog()">Download Log</button>
               </div>
             </div>
             <div class="log-filter-bar">
-              <input type="text" id="log-search-input" placeholder="Cari dalam log..." oninput="filterLogs()">
+              <label class="sr-only" for="log-search-input">Cari teks di dalam log</label>
+              <input type="search" id="log-search-input" placeholder="Cari dalam log..." oninput="filterLogs()">
             </div>
             <pre class="terminal-window" id="live-container-logs" style="height: 400px;">Pilih container untuk melihat streaming logs...</pre>
           </div>
@@ -401,10 +487,11 @@
         </div>
       </div>
 
-    </main>
+      </main>
+    </div>
 
     <!-- Toast Notification -->
-    <div class="toast-container" id="toast-container"></div>
+    <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
   </div>
 
   <script src="app.js"></script>

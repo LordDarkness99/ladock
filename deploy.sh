@@ -453,6 +453,9 @@ if [[ -n "$ARCHIVE_FILE" ]]; then
         break
       fi
     done
+    if [[ "$ARCHIVE_FILE" == "$SCRIPT_DIR/uploads/"* && "$ARCHIVE_BASE" =~ ^[[:xdigit:]]{16}_(.*)$ ]]; then
+      ARCHIVE_BASE="${BASH_REMATCH[1]}"
+    fi
     ARCHIVE_BASE="${ARCHIVE_BASE#cpmove-}"
     # Gunakan DEFAULT_DEPLOY_ROOT jika ada
     if [[ -d "$DEFAULT_DEPLOY_ROOT" || "$DEFAULT_DEPLOY_ROOT" == /* ]]; then

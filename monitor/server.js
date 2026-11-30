@@ -55,45 +55,80 @@ const activeStreams = new Map();
 function launchCheckpointQueue(deployId, statePath) {
   const logPath = path.join(LOGS_DIR, `${deployId}.log`);
   const batchScript = path.join(ROOT_DIR, 'scripts', 'deploy_batch.py');
-  const proc = spawn('python3', [batchScript, 'run', '--state-file', statePath], { cwd: ROOT_DIR });
+  const logFd = fs.openSync(logPath, 'a', 0o600);
+  let proc;
+  try {
+    proc = spawn('python3', [batchScript, 'run', '--state-file', statePath], {
+      cwd: ROOT_DIR,
+      detached: true,
+      stdio: ['ignore', logFd, logFd]
+    });
+  } finally {
+    fs.closeSync(logFd);
+  }
+  proc.unref();
   const historyItem = {
     id: deployId,
     args: 'batch deployment',
     status: 'running',
     started_at: new Date().toISOString(),
     log_file: logPath,
-    resumable: false
+    resumable: false,
+    cancellable: true
   };
   deployHistory.unshift(historyItem);
 
-  const logStream = fs.createWriteStream(logPath, { flags: 'a' });
-  activeStreams.set(deployId, { proc, listeners: [] });
-  const appendOutput = data => {
-    logStream.write(data);
-    const listeners = activeStreams.get(deployId)?.listeners || [];
-    listeners.forEach(fn => fn(data.toString()));
-  };
-  proc.stdout.on('data', appendOutput);
-  proc.stderr.on('data', appendOutput);
-  proc.on('error', err => appendOutput(`\n❌ Gagal menjalankan checkpoint: ${err.message}\n`));
+  activeStreams.set(deployId, { proc });
+  proc.on('error', err => {
+    fs.appendFileSync(logPath, `\n❌ Gagal menjalankan checkpoint: ${err.message}\n`);
+    historyItem.status = 'failed';
+    historyItem.resumable = true;
+    historyItem.cancellable = false;
+    historyItem.finished_at = new Date().toISOString();
+    activeStreams.delete(deployId);
+  });
   proc.on('close', code => {
     const completionMessage = `\n[SELESAI] Exit code: ${code}\n`;
-    logStream.write(completionMessage);
-    logStream.end();
+    fs.appendFileSync(logPath, completionMessage);
     try {
       const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
       historyItem.status = state.status || (code === 0 ? 'success' : 'failed');
-      historyItem.resumable = historyItem.status !== 'success';
+      historyItem.resumable = !['success', 'running'].includes(historyItem.status);
+      historyItem.cancellable = false;
     } catch (err) {
       console.error(`Error reading deployment checkpoint ${deployId}:`, err.message);
       historyItem.status = code === 0 ? 'success' : 'failed';
+      historyItem.resumable = historyItem.status !== 'success';
+      historyItem.cancellable = false;
     }
     historyItem.finished_at = new Date().toISOString();
-    const listeners = activeStreams.get(deployId)?.listeners || [];
-    listeners.forEach(fn => fn(`${completionMessage}[STREAM_END]`));
     activeStreams.delete(deployId);
   });
   return historyItem;
+}
+
+function checkpointProcessRunning(state, statePath) {
+  const pid = Number(state.pid);
+  if (!Number.isSafeInteger(pid) || pid <= 1) return false;
+  try {
+    process.kill(pid, 0);
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    if (fields[0] === 'Z' || Number(fields[2]) !== pid) return false;
+    const command = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+    return command.includes(path.join(ROOT_DIR, 'scripts', 'deploy_batch.py')) &&
+      command.includes(path.resolve(statePath));
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+function isCheckpointActive(state, statePath) {
+  const tracked = activeStreams.get(state.id)?.proc;
+  return Boolean(
+    (tracked && tracked.exitCode === null && tracked.signalCode === null) ||
+    checkpointProcessRunning(state, statePath)
+  );
 }
 
 function readCheckpointHistory() {
@@ -101,11 +136,15 @@ function readCheckpointHistory() {
     .filter(name => name.endsWith('.json'))
     .flatMap(name => {
       try {
-        const state = JSON.parse(fs.readFileSync(path.join(DEPLOY_QUEUE_DIR, name), 'utf8'));
+        const statePath = path.join(DEPLOY_QUEUE_DIR, name);
+        const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
         if (!state.id || !Array.isArray(state.jobs)) return [];
-        const status = state.status === 'running' && !activeStreams.has(state.id)
+        const active = isCheckpointActive(state, statePath);
+        const status = state.status === 'running' && !active
           ? 'interrupted'
-          : state.status || 'unknown';
+          : state.status === 'pending' && active
+            ? 'running'
+            : state.status || 'unknown';
         return [{
           id: state.id,
           args: `batch deployment (${state.jobs.length} project)`,
@@ -113,7 +152,8 @@ function readCheckpointHistory() {
           started_at: state.started_at || state.created_at,
           finished_at: state.finished_at || undefined,
           log_file: path.join(LOGS_DIR, `${state.id}.log`),
-          resumable: status !== 'success' && !activeStreams.has(state.id)
+          resumable: !['success', 'running'].includes(status),
+          cancellable: status === 'running'
         }];
       } catch (err) {
         console.error(`Error reading deployment checkpoint ${name}:`, err.message);
@@ -449,131 +489,75 @@ const server = http.createServer(async (req, res) => {
           sendError(res, 'Opsi penggantian deployment tidak valid.', 400);
           return;
         }
-        if (params.replace_existing && !params.archive && !Array.isArray(params.jobs)) {
+        if (params.jobs !== undefined && !Array.isArray(params.jobs)) {
+          sendError(res, 'Daftar project deployment tidak valid.', 400);
+          return;
+        }
+        const deploymentJobs = params.jobs || (
+          params.archive ? [{ archive: params.archive }] :
+            params.path ? [{ path: params.path }] : []
+        );
+        if (deploymentJobs.length < 1 || deploymentJobs.length > 100) {
+          sendError(res, 'Deployment harus berisi 1 sampai 100 project.', 400);
+          return;
+        }
+        const invalidJob = deploymentJobs.some(job => {
+          if (!job || typeof job !== 'object') return true;
+          const hasPath = typeof job.path === 'string' && job.path.trim().length > 0;
+          const hasArchive = typeof job.archive === 'string' && job.archive.trim().length > 0;
+          return Number(hasPath) + Number(hasArchive) !== 1;
+        });
+        if (invalidJob) {
+          sendError(res, 'Setiap project harus memiliki tepat satu path folder atau path arsip.', 400);
+          return;
+        }
+        if (params.replace_existing && deploymentJobs.some(job => !job.archive)) {
           sendError(res, 'Backup dan penggantian deployment hanya tersedia untuk arsip.', 400);
           return;
         }
-        if (Array.isArray(params.jobs)) {
-          if (params.jobs.length < 1 || params.jobs.length > 100) {
-            sendError(res, 'Batch harus berisi 1 sampai 100 project.', 400);
-            return;
-          }
-          const invalidJob = params.jobs.some(job => {
-            if (!job || typeof job !== 'object') return true;
-            const hasPath = typeof job.path === 'string' && job.path.trim().length > 0;
-            const hasArchive = typeof job.archive === 'string' && job.archive.trim().length > 0;
-            return Number(hasPath) + Number(hasArchive) !== 1;
-          });
-          if (invalidJob) {
-            sendError(res, 'Setiap project harus memiliki tepat satu path folder atau path arsip.', 400);
-            return;
-          }
-          if (params.replace_existing && params.jobs.some(job => !job.archive)) {
-            sendError(res, 'Backup dan penggantian deployment hanya tersedia untuk arsip.', 400);
-            return;
-          }
 
-          const deployId = `deploy_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-          const deployArgs = job => {
-            const cmdArgs = [];
-            if (job.archive) cmdArgs.push(`--archive=${job.archive}`);
-            else cmdArgs.push(job.path);
-            cmdArgs.push(String(params.http_port || 'auto'));
-            if (params.db_port) cmdArgs.push(String(params.db_port));
-            if (params.php_version) cmdArgs.push(String(params.php_version));
-            if (params.force_import) cmdArgs.push('--force-import');
-            if (params.skip_import) cmdArgs.push('--skip-import');
-            if (params.replace_existing) cmdArgs.push('--replace-existing');
-            if (params.mode) cmdArgs.push(`--mode=${params.mode}`);
-            if (params.memory_limit) cmdArgs.push(`--memory-limit=${params.memory_limit}`);
-            return cmdArgs;
-          };
-          const statePath = path.join(DEPLOY_QUEUE_DIR, `${deployId}.json`);
-          const state = {
-            id: deployId,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            started_at: null,
-            finished_at: null,
-            status: 'pending',
-            deploy_script: path.join(ROOT_DIR, 'deploy.sh'),
-            options: [],
-            jobs: params.jobs.map(job => {
-              const target = job.archive || job.path;
-              return {
-                target,
-                archive: Boolean(job.archive),
-                args: deployArgs(job),
-                status: 'pending',
-                attempts: 0,
-                started_at: null,
-                finished_at: null,
-                exit_code: null,
-                deploy_started: false
-              };
-            })
-          };
-          fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-          const historyItem = launchCheckpointQueue(deployId, statePath);
-          sendJSON(res, { success: true, deploy_id: deployId, history: historyItem });
-          return;
-        }
-
-        const deployId = 'deploy_' + Date.now();
-        const logPath = path.join(LOGS_DIR, `${deployId}.log`);
-
-        const cmdArgs = [];
-        if (params.archive) cmdArgs.push(`--archive=${params.archive}`);
-        else if (params.path) cmdArgs.push(params.path);
-
-        cmdArgs.push(String(params.http_port || 'auto'));
-        if (params.db_port) cmdArgs.push(String(params.db_port));
-        if (params.php_version) cmdArgs.push(String(params.php_version));
-
-        if (params.force_import) cmdArgs.push('--force-import');
-        if (params.skip_import) cmdArgs.push('--skip-import');
-        if (params.replace_existing) cmdArgs.push('--replace-existing');
-        if (params.mode) cmdArgs.push(`--mode=${params.mode}`);
-        if (params.memory_limit) cmdArgs.push(`--memory-limit=${params.memory_limit}`);
-
-        const deployScript = path.join(ROOT_DIR, 'deploy.sh');
-        const proc = spawn('bash', [deployScript, ...cmdArgs], { cwd: ROOT_DIR });
-
-        const historyItem = {
-          id: deployId,
-          args: cmdArgs.join(' '),
-          status: 'running',
-          started_at: new Date().toISOString(),
-          log_file: logPath
+        const deployId = `deploy_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        const deployArgs = job => {
+          const cmdArgs = [];
+          if (job.archive) cmdArgs.push(`--archive=${job.archive}`);
+          else cmdArgs.push(job.path);
+          cmdArgs.push(String(params.http_port || 'auto'));
+          if (params.db_port) cmdArgs.push(String(params.db_port));
+          if (params.php_version) cmdArgs.push(String(params.php_version));
+          if (params.force_import) cmdArgs.push('--force-import');
+          if (params.skip_import) cmdArgs.push('--skip-import');
+          if (params.replace_existing) cmdArgs.push('--replace-existing');
+          if (params.mode) cmdArgs.push(`--mode=${params.mode}`);
+          if (params.memory_limit) cmdArgs.push(`--memory-limit=${params.memory_limit}`);
+          return cmdArgs;
         };
-        deployHistory.unshift(historyItem);
-
-        const logStream = fs.createWriteStream(logPath, { flags: 'a' });
-        activeStreams.set(deployId, { proc, listeners: [] });
-
-        proc.stdout.on('data', data => {
-          logStream.write(data);
-          const listeners = activeStreams.get(deployId)?.listeners || [];
-          listeners.forEach(fn => fn(data.toString()));
-        });
-
-        proc.stderr.on('data', data => {
-          logStream.write(data);
-          const listeners = activeStreams.get(deployId)?.listeners || [];
-          listeners.forEach(fn => fn(data.toString()));
-        });
-
-        proc.on('close', code => {
-          const completionMessage = `\n[SELESAI] Exit code: ${code}\n`;
-          logStream.write(completionMessage);
-          logStream.end();
-          historyItem.status = code === 0 ? 'success' : 'failed';
-          historyItem.finished_at = new Date().toISOString();
-          const listeners = activeStreams.get(deployId)?.listeners || [];
-          listeners.forEach(fn => fn(`${completionMessage}[STREAM_END]`));
-          activeStreams.delete(deployId);
-        });
-
+        const statePath = path.join(DEPLOY_QUEUE_DIR, `${deployId}.json`);
+        const state = {
+          id: deployId,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          started_at: null,
+          finished_at: null,
+          status: 'pending',
+          deploy_script: path.join(ROOT_DIR, 'deploy.sh'),
+          options: [],
+          jobs: deploymentJobs.map(job => {
+            const target = job.archive || job.path;
+            return {
+              target,
+              archive: Boolean(job.archive),
+              args: deployArgs(job),
+              status: 'pending',
+              attempts: 0,
+              started_at: null,
+              finished_at: null,
+              exit_code: null,
+              deploy_started: false
+            };
+          })
+        };
+        fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+        const historyItem = launchCheckpointQueue(deployId, statePath);
         sendJSON(res, { success: true, deploy_id: deployId, history: historyItem });
       } catch (err) {
         sendError(res, err.message);
@@ -592,10 +576,6 @@ const server = http.createServer(async (req, res) => {
           sendError(res, 'ID checkpoint tidak valid.', 400);
           return;
         }
-        if (activeStreams.has(deployId)) {
-          sendError(res, 'Batch deployment tersebut masih berjalan.', 409);
-          return;
-        }
         const statePath = path.join(DEPLOY_QUEUE_DIR, `${deployId}.json`);
         if (!fs.existsSync(statePath)) {
           sendError(res, 'Checkpoint deployment tidak ditemukan.', 404);
@@ -604,6 +584,10 @@ const server = http.createServer(async (req, res) => {
         const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
         if (state.status === 'success') {
           sendError(res, 'Checkpoint deployment tersebut sudah berhasil.', 409);
+          return;
+        }
+        if (isCheckpointActive(state, statePath)) {
+          sendError(res, 'Deployment tersebut masih berjalan.', 409);
           return;
         }
         const historyItem = launchCheckpointQueue(deployId, statePath);
@@ -615,9 +599,90 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/deploy/cancel' && method === 'POST') {
+    let body = '';
+    req.on('data', c => body += c);
+    req.on('end', () => {
+      try {
+        const { deploy_id: deployId } = JSON.parse(body || '{}');
+        if (typeof deployId !== 'string' || !/^deploy_[A-Za-z0-9_-]+$/.test(deployId)) {
+          sendError(res, 'ID deployment tidak valid.', 400);
+          return;
+        }
+        const statePath = path.join(DEPLOY_QUEUE_DIR, `${deployId}.json`);
+        if (!fs.existsSync(statePath)) {
+          sendError(res, 'Checkpoint deployment tidak ditemukan.', 404);
+          return;
+        }
+        const cancelWhenReady = () => {
+          try {
+            const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+            if (state.status === 'running' && checkpointProcessRunning(state, statePath)) {
+              const cancelPath = statePath.replace(/\.json$/, '.cancel');
+              fs.writeFileSync(cancelPath, 'cancel\n', { mode: 0o600 });
+              try {
+                process.kill(-Number(state.pid), 'SIGTERM');
+              } catch (err) {
+                fs.rmSync(cancelPath, { force: true });
+                if (err.code === 'ESRCH') {
+                  sendError(res, 'Deployment sudah berhenti; silakan lanjutkan dari riwayat.', 409);
+                  return;
+                }
+                throw err;
+              }
+              sendJSON(res, { success: true, deploy_id: deployId, status: 'cancelling' });
+              return;
+            }
+
+            const tracked = activeStreams.get(deployId)?.proc;
+            if (
+              tracked && tracked.exitCode === null && tracked.signalCode === null &&
+              Date.now() < cancelDeadline
+            ) {
+              setTimeout(cancelWhenReady, 50);
+              return;
+            }
+            sendError(res, 'Deployment tersebut tidak sedang berjalan.', 409);
+          } catch (err) {
+            sendError(res, err.message);
+          }
+        };
+        const cancelDeadline = Date.now() + 5000;
+        cancelWhenReady();
+      } catch (err) {
+        sendError(res, err.message);
+      }
+    });
+    return;
+  }
+
   // 6. API: SSE Streaming untuk Deploy Logs
   if (pathname === '/api/deploy/stream' && method === 'GET') {
     const deployId = parsedUrl.query.deployId;
+    if (typeof deployId !== 'string' || !/^deploy_[A-Za-z0-9_-]+$/.test(deployId)) {
+      sendError(res, 'ID deployment tidak valid.', 400);
+      return;
+    }
+    const statePath = path.join(DEPLOY_QUEUE_DIR, `${deployId}.json`);
+    const logPath = path.join(LOGS_DIR, `${deployId}.log`);
+    if (!fs.existsSync(statePath)) {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+        'Access-Control-Allow-Origin': '*'
+      });
+      if (fs.existsSync(logPath)) {
+        const content = fs.readFileSync(logPath, 'utf8');
+        res.write(`data: ${JSON.stringify({ message: content })}\n\n`);
+      } else {
+        res.write(`data: ${JSON.stringify({ message: 'Tidak ada log untuk deploy ID ini.' })}\n\n`);
+      }
+      res.write(`data: ${JSON.stringify({ message: '[STREAM_END]' })}\n\n`);
+      res.end();
+      return;
+    }
+
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -629,26 +694,73 @@ const server = http.createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify({ message: msg })}\n\n`);
     };
 
-    const active = activeStreams.get(deployId);
-    if (active) {
-      active.listeners.push(sendEvent);
-      req.on('close', () => {
-        const idx = active.listeners.indexOf(sendEvent);
-        if (idx !== -1) active.listeners.splice(idx, 1);
-      });
-    } else {
-      // Baca file log statis jika proses sudah selesai
-      const logPath = path.join(LOGS_DIR, `${deployId}.log`);
-      if (fs.existsSync(logPath)) {
-        const content = fs.readFileSync(logPath, 'utf8');
-        sendEvent(content);
-        sendEvent('[STREAM_END]');
-      } else {
-        sendEvent('Tidak ada log untuk deploy ID ini.');
-        sendEvent('[STREAM_END]');
+    let offset = 0;
+    let reading = false;
+    let closed = false;
+    let logStream = null;
+    const closeStream = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(poll);
+      if (logStream) logStream.destroy();
+    };
+    const finishIfComplete = (state, status) => {
+      if (closed || status === 'running' || status === 'pending') return;
+      let logSize = 0;
+      try {
+        logSize = fs.statSync(logPath).size;
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
       }
+      if (reading || offset < logSize) return;
+      const code = status === 'success' ? 0 : status === 'failed' ? 1 : 130;
+      sendEvent(`[SELESAI] Exit code: ${code}\n`);
+      sendEvent('[STREAM_END]');
+      closeStream();
       res.end();
-    }
+    };
+    const poll = setInterval(() => {
+      if (closed || res.destroyed) {
+        closeStream();
+        return;
+      }
+      try {
+        const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+        let status = state.status || 'unknown';
+        const active = isCheckpointActive(state, statePath);
+        if (status === 'running' && !active) status = 'interrupted';
+        if (status === 'pending' && active) status = 'running';
+        if (status === 'pending' && !active) status = 'interrupted';
+
+        if (!reading && fs.existsSync(logPath)) {
+          const logSize = fs.statSync(logPath).size;
+          if (logSize > offset) {
+            reading = true;
+            logStream = fs.createReadStream(logPath, { start: offset, end: logSize - 1 });
+            logStream.on('data', chunk => {
+              offset += chunk.length;
+              sendEvent(chunk.toString('utf8'));
+            });
+            logStream.on('error', err => {
+              console.error(`Error streaming deployment log ${deployId}:`, err.message);
+              closeStream();
+              if (!res.destroyed) res.end();
+            });
+            logStream.on('end', () => {
+              reading = false;
+              logStream = null;
+              finishIfComplete(state, status);
+            });
+          }
+        }
+        finishIfComplete(state, status);
+      } catch (err) {
+        console.error(`Error streaming deployment ${deployId}:`, err.message);
+        closeStream();
+        if (!res.destroyed) res.end();
+      }
+    }, 250);
+    res.on('close', closeStream);
     return;
   }
 

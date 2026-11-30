@@ -3,6 +3,7 @@
  */
 
 let activeDeployEventSource = null;
+let activeDeployId = null;
 let activeLogEventSource = null;
 let globalClusterData = null;
 
@@ -23,12 +24,18 @@ function setDeployProgress(percent, label) {
 
 // Tab Switching
 function switchTab(tabId) {
-  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t => {
+    t.classList.remove('active');
+    t.removeAttribute('aria-current');
+  });
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
 
   const tabBtn = document.querySelector(`.nav-tab[data-tab="${tabId}"]`);
   const pane = document.getElementById(tabId);
-  if (tabBtn) tabBtn.classList.add('active');
+  if (tabBtn) {
+    tabBtn.classList.add('active');
+    tabBtn.setAttribute('aria-current', 'page');
+  }
   if (pane) pane.classList.add('active');
 
   // Load specific data on tab switch
@@ -125,22 +132,108 @@ async function fetchStatus() {
       pill.querySelector('.status-dot').className = 'status-dot offline';
     }
 
-    // Quick links
-    const quickLinksContainer = document.getElementById('quick-links-container');
-    quickLinksContainer.innerHTML = '';
-    (data.containers || []).filter(c => c.web_url).forEach(c => {
-      const btn = document.createElement('a');
-      btn.href = c.web_url;
-      btn.target = '_blank';
-      btn.className = 'shortcut-pill';
-      btn.innerHTML = `<strong>${c.name}</strong> <span>${c.web_url}</span> ↗`;
-      quickLinksContainer.appendChild(btn);
-    });
+    renderQuickLinks(data.containers || []);
 
     // Render Container Table
     renderContainersTable(data.containers || []);
   } catch (err) {
     console.error('Fetch status error:', err);
+  }
+}
+
+const invalidWebServiceUrls = new Set();
+
+function getWebServiceUrl(service) {
+  try {
+    const url = new URL(service.web_url, window.location.origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new TypeError('Only HTTP and HTTPS service URLs are supported.');
+    }
+    return url;
+  } catch (err) {
+    const key = `${service.name || ''}:${service.web_url || ''}`;
+    if (!invalidWebServiceUrls.has(key)) {
+      invalidWebServiceUrls.add(key);
+      console.warn(`Skipping invalid web service URL for ${service.name || 'unnamed service'}.`, err);
+    }
+    return null;
+  }
+}
+
+function renderQuickLinks(containers) {
+  const linksContainer = document.getElementById('quick-links-container');
+  const searchInput = document.getElementById('filter-service-input');
+  const count = document.getElementById('quick-links-count');
+  const emptyState = document.getElementById('quick-links-empty');
+  if (!linksContainer) return;
+
+  const services = containers
+    .filter(service => service && typeof service.web_url === 'string' && service.web_url.trim())
+    .map(service => ({
+      name: typeof service.name === 'string' && service.name.trim() ? service.name.trim() : 'Layanan tanpa nama',
+      url: getWebServiceUrl(service)
+    }))
+    .filter(service => service.url)
+    .sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base' }));
+  const query = (searchInput?.value || '').trim().toLocaleLowerCase();
+  const filteredServices = services.filter(service => {
+    const searchableText = `${service.name} ${service.url.href} ${service.url.host} ${service.url.port}`.toLocaleLowerCase();
+    return searchableText.includes(query);
+  });
+
+  linksContainer.replaceChildren();
+  filteredServices.forEach(service => {
+    const card = document.createElement('article');
+    card.className = 'service-link-card';
+    card.setAttribute('role', 'listitem');
+
+    const heading = document.createElement('div');
+    heading.className = 'service-link-heading';
+
+    const name = document.createElement('h3');
+    name.className = 'service-link-name';
+    name.textContent = service.name;
+    heading.appendChild(name);
+
+    if (service.url.port) {
+      const port = document.createElement('span');
+      port.className = 'service-link-port';
+      port.textContent = `Port ${service.url.port}`;
+      heading.appendChild(port);
+    }
+
+    const address = document.createElement('p');
+    address.className = 'service-link-address';
+    address.textContent = service.url.href;
+
+    const openLink = document.createElement('a');
+    openLink.className = 'service-open-link';
+    openLink.href = service.url.href;
+    openLink.target = '_blank';
+    openLink.rel = 'noopener noreferrer';
+    openLink.setAttribute('aria-label', `Buka ${service.name} di tab baru`);
+    openLink.append('Buka layanan ');
+    const externalIcon = document.createElement('span');
+    externalIcon.setAttribute('aria-hidden', 'true');
+    externalIcon.textContent = '↗';
+    openLink.appendChild(externalIcon);
+
+    card.append(heading, address, openLink);
+    linksContainer.appendChild(card);
+  });
+
+  if (count) {
+    count.textContent = query
+      ? `${filteredServices.length} dari ${services.length} layanan`
+      : `${services.length} layanan`;
+    count.hidden = services.length === 0;
+  }
+
+  if (emptyState) {
+    emptyState.textContent = services.length === 0
+      ? 'Belum ada container dengan port web yang terdeteksi.'
+      : 'Tidak ada layanan yang cocok. Coba nama, alamat, atau port lain.';
+    emptyState.hidden = filteredServices.length > 0;
   }
 }
 
@@ -175,6 +268,10 @@ function renderContainersTable(containers) {
 
 document.getElementById('filter-container-input')?.addEventListener('input', () => {
   if (globalClusterData) renderContainersTable(globalClusterData.containers || []);
+});
+
+document.getElementById('filter-service-input')?.addEventListener('input', () => {
+  if (globalClusterData) renderQuickLinks(globalClusterData.containers || []);
 });
 
 async function containerAction(name, action) {
@@ -354,12 +451,19 @@ async function handleDeploySubmit(event) {
   }
 }
 
-function startDeployStream(deployId, onComplete = null) {
+function startDeployStream(deployId, onComplete = null, showCancel = true) {
   if (activeDeployEventSource) activeDeployEventSource.close();
 
   const term = document.getElementById('deploy-live-terminal');
   const eventSource = new EventSource(`/api/deploy/stream?deployId=${encodeURIComponent(deployId)}`);
   activeDeployEventSource = eventSource;
+  activeDeployId = deployId;
+  const cancelButton = document.getElementById('btn-cancel-deploy');
+  if (cancelButton) {
+    cancelButton.hidden = !showCancel;
+    cancelButton.disabled = false;
+    cancelButton.innerText = 'Batalkan Deploy';
+  }
   let completed = false;
   let exitCode = null;
   let batchCurrentJob = 0;
@@ -371,6 +475,8 @@ function startDeployStream(deployId, onComplete = null) {
     completed = true;
     eventSource.close();
     if (activeDeployEventSource === eventSource) activeDeployEventSource = null;
+    if (activeDeployId === deployId) activeDeployId = null;
+    if (cancelButton) cancelButton.hidden = true;
     setDeployProgress(
       succeeded ? 100 : latestDeployProgress,
       succeeded ? 'Deployment selesai' : 'Deployment gagal atau terhenti'
@@ -454,7 +560,7 @@ async function loadDeployedApps() {
       card.innerHTML = `
         <div>
           <div class="app-card-title">
-            <span>📦 ${app.name}</span>
+            <span class="app-name"><svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"></path><path d="m4.5 7.7 7.5 4.2 7.5-4.2M12 12v9"></path></svg>${app.name}</span>
             <span class="badge badge-success">Live</span>
           </div>
           <div class="app-meta-row">
@@ -462,10 +568,10 @@ async function loadDeployedApps() {
             <span class="badge-tag badge-frame">${stack.framework || 'Laravel'}</span>
             <span class="badge-tag">${stack.database || 'MySQL'}</span>
           </div>
-          <p style="font-size: 0.78rem; color: var(--text-muted); word-break: break-all; margin-bottom: 0.5rem;">
-            📁 <code>${app.path}</code>
+          <p class="app-path">
+            <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3.5 6.5a2 2 0 0 1 2-2h5l2 2h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11Z"></path></svg><code>${app.path}</code>
           </p>
-          <div style="font-size: 0.75rem; color: var(--text-dim); margin-bottom: 1rem;">
+          <div class="app-structure">
             Struktur: <strong>src/</strong>: ${app.has_src ? '✓' : '✗'} | <strong>docker-compose.yml</strong>: ${app.has_compose ? '✓' : '✗'}
           </div>
         </div>
@@ -526,13 +632,14 @@ async function loadDbFiles() {
     container.innerHTML = '';
     folders.forEach(f => {
       const wrap = document.createElement('div');
-      wrap.style.marginBottom = '1rem';
+      wrap.className = 'db-file-group';
       wrap.innerHTML = `
-        <div style="font-weight: 700; font-size: 0.9rem; margin-bottom: 0.3rem;">
-          📁 mysql/db/<strong>${f.app_name}</strong>/
+        <div class="db-file-group-title">
+          <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3.5 6.5a2 2 0 0 1 2-2h5l2 2h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11Z"></path></svg>
+          mysql/db/<strong>${f.app_name}</strong>/
         </div>
-        <ul style="list-style: none; padding-left: 1rem; font-size: 0.8rem; font-family: var(--font-mono);">
-          ${f.files.map(file => `<li>📄 ${file.name} <small>(${(file.size / 1024).toFixed(1)} KB)</small></li>`).join('')}
+        <ul class="db-file-list">
+          ${f.files.map(file => `<li><svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3.5h8l4 4v13H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"></path><path d="M14 3.5v5h5"></path></svg><span>${file.name}</span><small>${(file.size / 1024).toFixed(1)} KB</small></li>`).join('')}
         </ul>
       `;
       container.appendChild(wrap);
@@ -698,15 +805,52 @@ async function loadDeployHistory() {
       const resumeButton = h.resumable
         ? `<button class="btn-sm btn-primary" onclick="resumeDeployQueue('${h.id}')">Lanjutkan</button>`
         : '';
+      const cancelButton = h.cancellable
+        ? `<button class="btn-sm btn-outline text-danger" onclick="cancelDeployQueue('${h.id}')">Batalkan</button>`
+        : '';
       tr.innerHTML = `
         <td><small>${new Date(h.started_at).toLocaleTimeString()}</small></td>
         <td><code>${h.args || 'deploy'}</code></td>
         <td><span class="badge ${h.status === 'success' ? 'badge-success' : h.status === 'running' ? 'badge-warning' : 'badge-danger'}">${h.status}</span></td>
-        <td><button class="btn-sm btn-outline" onclick="viewHistoricalLog('${h.id}')">Lihat Log</button> ${resumeButton}</td>
+        <td><button class="btn-sm btn-outline" onclick="viewHistoricalLog('${h.id}')">Lihat Log</button> ${cancelButton} ${resumeButton}</td>
       `;
       tbody.appendChild(tr);
     });
   } catch (e) { console.error(e); }
+}
+
+async function cancelCurrentDeployment() {
+  if (!activeDeployId) return;
+  const button = document.getElementById('btn-cancel-deploy');
+  if (button) {
+    button.disabled = true;
+    button.innerText = 'Membatalkan...';
+  }
+  await cancelDeployQueue(activeDeployId);
+}
+
+async function cancelDeployQueue(deployId) {
+  try {
+    const res = await apiFetch('/api/deploy/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deploy_id: deployId })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || `Pembatalan gagal (HTTP ${res.status}).`);
+    }
+    showToast('Pembatalan deployment diminta. Checkpoint yang selesai tetap tersimpan.', 'info');
+  } catch (error) {
+    const button = document.getElementById('btn-cancel-deploy');
+    if (button && activeDeployId === deployId) {
+      button.disabled = false;
+      button.innerText = 'Batalkan Deploy';
+    }
+    showToast(error.message, 'error');
+  } finally {
+    loadDeployHistory();
+  }
 }
 
 async function resumeDeployQueue(deployId) {
@@ -740,7 +884,7 @@ async function resumeDeployQueue(deployId) {
 
 function viewHistoricalLog(deployId) {
   switchTab('tab-deploy');
-  startDeployStream(deployId);
+  startDeployStream(deployId, null, false);
 }
 
 // Inisialisasi & Polling Interval

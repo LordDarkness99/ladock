@@ -17,6 +17,8 @@ from pathlib import Path
 ARCHIVE_SUFFIXES = (".zip", ".tar.gz", ".tgz", ".tar.bz2", ".tar")
 _active_process: subprocess.Popen[str] | None = None
 _interrupted = False
+_cancel_marker_path: Path | None = None
+_cancel_requested = False
 
 
 def _now() -> str:
@@ -128,15 +130,19 @@ def _terminate_active_process() -> None:
 
 
 def _handle_signal(signum, _frame) -> None:
-    global _interrupted
+    global _interrupted, _cancel_requested
     _interrupted = True
+    _cancel_requested = bool(
+        _cancel_marker_path and _cancel_marker_path.exists()
+    )
     _terminate_active_process()
 
 
 def run_state(state_path: Path) -> int:
-    global _active_process, _interrupted
+    global _active_process, _interrupted, _cancel_marker_path, _cancel_requested
     state_path = state_path.resolve()
     state = _load_state(state_path)
+    _cancel_marker_path = state_path.with_suffix(".cancel")
     lock_path = state_path.with_suffix(".lock")
     with lock_path.open("a", encoding="utf-8") as lock_file:
         try:
@@ -149,13 +155,16 @@ def run_state(state_path: Path) -> int:
         if not state.get("deploy_script") or not Path(state["deploy_script"]).is_file():
             raise ValueError("Script deploy pada checkpoint tidak ditemukan.")
 
+        _cancel_marker_path.unlink(missing_ok=True)
         _interrupted = False
+        _cancel_requested = False
         prior_handlers = {
             signum: signal.signal(signum, _handle_signal)
             for signum in (signal.SIGINT, signal.SIGTERM)
         }
         try:
             state["status"] = "running"
+            state["pid"] = os.getpid()
             state["started_at"] = state.get("started_at") or _now()
             state["finished_at"] = None
             for job in state["jobs"]:
@@ -239,12 +248,19 @@ def run_state(state_path: Path) -> int:
                 )
 
             if _interrupted:
-                state["status"] = "interrupted"
-                print(
-                    "\n⏸ Deploy terhenti. Project yang sudah berhasil tersimpan; "
-                    "project aktif akan diulang dari awal saat resume.",
-                    flush=True,
-                )
+                state["status"] = "cancelled" if _cancel_requested else "interrupted"
+                if _cancel_requested:
+                    print(
+                        "\n⏹ Deploy dibatalkan. Project yang sudah berhasil tersimpan; "
+                        "project yang aktif dapat dilanjutkan dari Riwayat Deploy.",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        "\n⏸ Deploy terhenti. Project yang sudah berhasil tersimpan; "
+                        "project aktif akan diulang dari awal saat resume.",
+                        flush=True,
+                    )
                 return 130
 
             state["status"] = (
@@ -256,9 +272,13 @@ def run_state(state_path: Path) -> int:
             return 0 if state["status"] == "success" else 1
         finally:
             state["finished_at"] = _now()
+            state["pid"] = None
             _save_state(state_path, state)
+            _cancel_marker_path.unlink(missing_ok=True)
             for signum, previous_handler in prior_handlers.items():
                 signal.signal(signum, previous_handler)
+            _cancel_marker_path = None
+            _cancel_requested = False
 
 
 def main() -> int:
