@@ -560,27 +560,67 @@ async function loadDeployedApps() {
       card.innerHTML = `
         <div>
           <div class="app-card-title">
-            <span class="app-name"><svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"></path><path d="m4.5 7.7 7.5 4.2 7.5-4.2M12 12v9"></path></svg>${app.name}</span>
-            <span class="badge badge-success">Live</span>
+            <span class="app-name"><svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"></path><path d="m4.5 7.7 7.5 4.2 7.5-4.2M12 12v9"></path></svg><span data-app-name></span></span>
+            <span class="app-state" data-app-state></span>
           </div>
           <div class="app-meta-row">
-            <span class="badge-tag badge-lang">${stack.primary_language || 'PHP'} ${stack.runtime_version || ''}</span>
-            <span class="badge-tag badge-frame">${stack.framework || 'Laravel'}</span>
-            <span class="badge-tag">${stack.database || 'MySQL'}</span>
+            <span class="badge-tag badge-lang" data-stack-runtime></span>
+            <span class="badge-tag badge-frame" data-stack-framework></span>
+            <span class="badge-tag" data-stack-database></span>
           </div>
           <p class="app-path">
-            <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3.5 6.5a2 2 0 0 1 2-2h5l2 2h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11Z"></path></svg><code>${app.path}</code>
+            <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3.5 6.5a2 2 0 0 1 2-2h5l2 2h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11Z"></path></svg><code data-app-path></code>
           </p>
           <div class="app-structure">
-            Struktur: <strong>src/</strong>: ${app.has_src ? '✓' : '✗'} | <strong>docker-compose.yml</strong>: ${app.has_compose ? '✓' : '✗'}
+            Struktur: <strong>src/</strong>: <span data-has-src></span> | <strong>docker-compose.yml</strong>: <span data-has-compose></span>
           </div>
         </div>
-        <div class="card-actions" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-          <button class="btn-sm btn-primary" onclick="redeployApp('${app.path}')">Redeploy</button>
-          <button class="btn-sm btn-outline text-danger" onclick="destroyApp('${app.path}')">Hapus / Destroy</button>
-          <button class="btn-sm btn-outline" onclick="triggerDbBackup('${app.name}')">Backup DB</button>
-        </div>
+        <div class="card-actions" data-app-actions></div>
       `;
+
+      const stateLabels = {
+        running: ['Berjalan', 'running'],
+        stopped: ['Berhenti', 'stopped'],
+        not_deployed: ['Belum ada container', 'not-deployed'],
+        unknown: ['Status tidak diketahui', 'unknown']
+      };
+      const [stateLabel, stateClass] = stateLabels[app.container_status] || stateLabels.unknown;
+      card.querySelector('[data-app-name]').textContent = app.name || 'Aplikasi tanpa nama';
+      card.querySelector('[data-app-path]').textContent = app.path || '';
+      card.querySelector('[data-stack-runtime]').textContent = `${stack.primary_language || 'PHP'} ${stack.runtime_version || ''}`.trim();
+      card.querySelector('[data-stack-framework]').textContent = stack.framework || 'Framework tidak diketahui';
+      card.querySelector('[data-stack-database]').textContent = stack.database || 'Database tidak diketahui';
+      card.querySelector('[data-has-src]').textContent = app.has_src ? '✓' : '✗';
+      card.querySelector('[data-has-compose]').textContent = app.has_compose ? '✓' : '✗';
+
+      const stateBadge = card.querySelector('[data-app-state]');
+      stateBadge.classList.add(stateClass);
+      stateBadge.textContent = app.container_status === 'running' && app.container_count > 1
+        ? `${stateLabel} · ${app.running_container_count}/${app.container_count}`
+        : stateLabel;
+
+      const actions = card.querySelector('[data-app-actions]');
+      const redeployButton = document.createElement('button');
+      redeployButton.type = 'button';
+      redeployButton.className = 'btn-sm btn-primary';
+      redeployButton.textContent = 'Redeploy';
+      redeployButton.addEventListener('click', () => redeployApp(app.path));
+
+      const destroyButton = document.createElement('button');
+      destroyButton.type = 'button';
+      destroyButton.className = 'btn-sm btn-outline text-danger';
+      destroyButton.textContent = 'Hapus Container';
+      destroyButton.title = 'Hapus container stack aplikasi saja; source, image, dan data database tetap disimpan.';
+      destroyButton.disabled = !app.container_status || app.container_status === 'unknown';
+      destroyButton.addEventListener('click', () => destroyApp(app.path, app.name));
+
+      const backupButton = document.createElement('button');
+      backupButton.type = 'button';
+      backupButton.className = 'btn-sm btn-outline';
+      backupButton.textContent = 'Backup DB';
+      backupButton.addEventListener('click', () => triggerDbBackup(app.name));
+
+      actions.append(redeployButton, destroyButton, backupButton);
       container.appendChild(card);
     });
   } catch (err) {
@@ -602,8 +642,13 @@ async function redeployApp(appPath) {
   } catch (e) { showToast(e.message, 'error'); }
 }
 
-async function destroyApp(appPath) {
-  if (!confirm(`Hentikan dan bersihkan container untuk aplikasi di ${appPath}?`)) return;
+async function destroyApp(appPath, appName) {
+  const confirmed = confirm(
+    `Hentikan dan hapus container aplikasi "${appName}"?\n\n` +
+    'Network Compose aplikasi ikut dibersihkan. Source dan file deployment, image Docker, dump database, volume, serta database sentral tidak dihapus. ' +
+    'Aplikasi tetap terdaftar dan dapat di-deploy ulang.'
+  );
+  if (!confirmed) return;
   try {
     const res = await apiFetch('/api/app/action', {
       method: 'POST',

@@ -1711,6 +1711,11 @@ textarea {
 .app-card { min-width: 0; padding: 17px; border-radius: 9px; box-shadow: none; }
 .app-card-title { gap: 10px; font-size: 0.92rem; }
 .app-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.app-state { flex: 0 0 auto; padding: 4px 8px; border: 1px solid transparent; border-radius: 5px; font-size: 0.68rem; font-weight: 700; }
+.app-state.running { background: #e7f4ec; border-color: #b8ddc4; color: #17643b; }
+.app-state.stopped { background: #fff4dc; border-color: #ead39a; color: #72510b; }
+.app-state.not-deployed,
+.app-state.unknown { background: #eff2f5; border-color: var(--border-subtle); color: var(--text-muted); }
 .inline-icon { width: 16px; height: 16px; flex: 0 0 16px; color: var(--accent-cyan); }
 .app-meta-row { gap: 6px; }
 .badge-tag { border: 1px solid var(--border-subtle); border-radius: 5px; font-weight: 500; }
@@ -1719,7 +1724,7 @@ textarea {
 .app-path { display: flex; align-items: flex-start; gap: 7px; margin-bottom: 10px; color: var(--text-muted); font-size: 0.74rem; }
 .app-path code { min-width: 0; overflow-wrap: anywhere; }
 .app-structure { margin-bottom: 14px; color: var(--text-muted); font-size: 0.72rem; line-height: 1.6; }
-.card-actions { gap: 7px !important; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 7px !important; }
 .db-files-tree { min-width: 0; overflow-wrap: anywhere; }
 .db-file-group { margin-bottom: 14px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 7px; background: #fbfcfd; }
 .db-file-group:last-child { margin-bottom: 0; }

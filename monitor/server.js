@@ -214,6 +214,7 @@ function getClusterStatus() {
   const statsMap = getDockerStats();
 
   let containers = [];
+  let dockerAvailable = true;
   try {
     const names = execSync('docker ps -a --format "{{.Names}}"', { timeout: 4000 }).toString().trim().split('\n').filter(Boolean);
     if (names.length > 0) {
@@ -246,6 +247,7 @@ function getClusterStatus() {
           name: cName,
           state,
           is_running: isRunning,
+          compose_project: c.Config?.Labels?.['com.docker.compose.project'] || null,
           image: c.Config?.Image,
           ports,
           web_url: webUrl,
@@ -259,6 +261,7 @@ function getClusterStatus() {
       });
     }
   } catch (err) {
+    dockerAvailable = false;
     console.error('Error inspecting docker containers:', err.message);
   }
 
@@ -274,6 +277,7 @@ function getClusterStatus() {
 
   return {
     central_db: centralDbStatus,
+    docker_available: dockerAvailable,
     summary: {
       total: containers.length,
       running: containers.filter(c => c.is_running).length,
@@ -284,7 +288,7 @@ function getClusterStatus() {
 }
 
 // Scan Aplikasi yang Ter-deploy
-function getDeployedApps() {
+function getDeployedApps(containers = null, dockerAvailable = false) {
   const cfg = loadConfig();
   const deployRoot = path.resolve(ROOT_DIR, cfg.deploy_root || './docker');
   const apps = [];
@@ -316,11 +320,35 @@ function getDeployedApps() {
             });
           }
 
+          const projectName = ent.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+          const appContainers = Array.isArray(containers)
+            ? containers.filter(container => {
+              if (container.compose_project) {
+                return container.compose_project === `${projectName}_app_stack`;
+              }
+              return container.name === `${projectName}_app` ||
+                container.name === `${projectName}_gateway` ||
+                container.name === `app_${projectName}` ||
+                container.name === `gateway_${projectName}` ||
+                (container.name.startsWith(`${projectName}_`) && container.name.endsWith('_app'));
+            })
+            : [];
+          const runningContainers = appContainers.filter(container => container.is_running);
+
           apps.push({
             name: ent.name,
             path: appDir,
             has_src: fs.existsSync(path.join(appDir, 'src')),
             has_compose: fs.existsSync(composePath),
+            container_status: !dockerAvailable
+              ? 'unknown'
+              : runningContainers.length > 0
+                ? 'running'
+                : appContainers.length > 0
+                  ? 'stopped'
+                  : 'not_deployed',
+            container_count: dockerAvailable ? appContainers.length : null,
+            running_container_count: dockerAvailable ? runningContainers.length : null,
             stack: stackData,
             credentials: creds,
             db_folder: path.join(ROOT_DIR, 'mysql', 'db', ent.name)
@@ -429,7 +457,8 @@ const server = http.createServer(async (req, res) => {
 
   // 3. API: Daftar Aplikasi Ter-deploy
   if (pathname === '/api/apps' && method === 'GET') {
-    const apps = getDeployedApps();
+    const clusterStatus = getClusterStatus();
+    const apps = getDeployedApps(clusterStatus.containers, clusterStatus.docker_available);
     sendJSON(res, { apps });
     return;
   }
@@ -800,24 +829,40 @@ const server = http.createServer(async (req, res) => {
     req.on('end', () => {
       try {
         const { app_path, action } = JSON.parse(body || '{}');
-        if (!app_path || !fs.existsSync(app_path)) {
-          return sendError(res, 'Folder aplikasi tidak ditemukan: ' + app_path);
+        if (!['destroy', 'redeploy'].includes(action)) {
+          return sendError(res, 'Aksi tidak didukung.');
         }
+        if (typeof app_path !== 'string' || !app_path.trim()) {
+          return sendError(res, 'Path aplikasi tidak valid.');
+        }
+        const requestedPath = path.resolve(ROOT_DIR, app_path);
+        const app = getDeployedApps().find(candidate => path.resolve(candidate.path) === requestedPath);
+        if (!app) return sendError(res, 'Aplikasi tidak ditemukan di direktori deployment yang dikonfigurasi.', 404);
+
         if (action === 'destroy') {
           const destroyScript = path.join(ROOT_DIR, 'destroy.sh');
-          execSync(`bash "${destroyScript}" "${app_path}"`, { timeout: 30000, cwd: ROOT_DIR });
-          return sendJSON(res, { success: true, message: `Aplikasi berhasil dihentikan/destroy.` });
-        } else if (action === 'redeploy') {
+          execFileSync('bash', [destroyScript, app.path], {
+            timeout: 60000,
+            cwd: ROOT_DIR,
+            encoding: 'utf8'
+          });
+          return sendJSON(res, {
+            success: true,
+            message: `Container dan network Compose aplikasi '${app.name}' dibersihkan. Source, image, dan data database tetap dipertahankan.`
+          });
+        }
+
+        if (action === 'redeploy') {
           const deployScript = path.join(ROOT_DIR, 'deploy.sh');
-          execFileSync('bash', [deployScript, app_path, '--replace-existing'], {
+          execFileSync('bash', [deployScript, app.path, '--replace-existing'], {
             timeout: 60000,
             cwd: ROOT_DIR
           });
           return sendJSON(res, { success: true, message: `Aplikasi berhasil di-redeploy.` });
         }
-        sendError(res, 'Aksi tidak didukung');
       } catch (err) {
-        sendError(res, err.message);
+        const details = err.stderr?.toString().trim() || err.stdout?.toString().trim();
+        sendError(res, details || err.message, err.statusCode || 500);
       }
     });
     return;
