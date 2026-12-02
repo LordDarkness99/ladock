@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Menjalankan pembersihan cache dan langkah maintenance Laravel yang tersedia.
+# Dipanggil dari direktori aplikasi setelah runtime dan konfigurasi deployment siap.
 
 set -euo pipefail
 

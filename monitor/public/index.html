@@ -1,4 +1,10 @@
 <!DOCTYPE html>
+<!--
+  Halaman utama LaDock Control Center.
+  Tiap tab mengelompokkan operasi dashboard: ringkasan container, deployment,
+  aplikasi terpasang, database, konfigurasi, serta log/riwayat. Interaksi dan
+  pemuatan data ditangani oleh app.js; layout dan state visual ada di style.css.
+-->
 <html lang="id">
 <head>
   <meta charset="UTF-8">
@@ -81,6 +87,7 @@
       <main class="main-container" id="main-content" tabindex="-1">
 
       <!-- ==================== TAB 1: OVERVIEW ==================== -->
+      <!-- Ringkasan status cluster, database sentral, metrik, dan akses service. -->
       <div class="tab-pane active" id="tab-overview">
         <header class="page-heading">
           <div>
@@ -215,6 +222,7 @@
       </div>
 
       <!-- ==================== TAB 2: DEPLOY HUB ==================== -->
+      <!-- Form unggah arsip dan pemantauan progres deployment. -->
       <div class="tab-pane" id="tab-deploy">
         <header class="page-heading">
           <div>
@@ -334,6 +342,7 @@
       </div>
 
       <!-- ==================== TAB 3: DAFTAR APLIKASI ==================== -->
+      <!-- Daftar aplikasi yang sudah dideploy beserta aksi operasionalnya. -->
       <div class="tab-pane" id="tab-apps">
         <header class="page-heading">
           <div>
@@ -357,6 +366,7 @@
       </div>
 
       <!-- ==================== TAB 4: DATABASE SENTRAL ==================== -->
+      <!-- Backup, restore, dan daftar dump untuk database sentral. -->
       <div class="tab-pane" id="tab-database">
         <header class="page-heading">
           <div>
@@ -403,6 +413,7 @@
       </div>
 
       <!-- ==================== TAB 5: KONFIGURASI ==================== -->
+      <!-- Pengaturan LaDock serta preview/edit konfigurasi yang didukung server. -->
       <div class="tab-pane" id="tab-config">
         <header class="page-heading">
           <div>
@@ -436,6 +447,7 @@
       </div>
 
       <!-- ==================== TAB 6: LOGS & RIWAYAT ==================== -->
+      <!-- Log container dan histori deployment, termasuk aksi cancel/resume. -->
       <div class="tab-pane" id="tab-logs">
         <header class="page-heading">
           <div>

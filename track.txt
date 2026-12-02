@@ -1,0 +1,248 @@
+LADOCK - REFERENSI PERINTAH DAN ALUR MENJALANKAN PROYEK
+========================================================
+
+Jalankan command dari direktori root repository. Ganti placeholder seperti
+/path/ke/aplikasi dan nama_aplikasi dengan lokasi/nama yang sesuai. Jangan
+menulis password database langsung ke command yang tersimpan di shell history.
+
+1. PERSIAPAN
+------------
+
+Prasyarat: Linux/Bash, Docker Engine, Docker Compose, dan Python 3. Node.js
+opsional; dashboard otomatis memilih Node.js jika tersedia dan memakai Python
+sebagai fallback. Pastikan port 3310 (MySQL), 8080 (app), 9090 (dashboard),
+dan 8095 (phpMyAdmin) tidak sedang dipakai.
+
+cd /path/ke/ladock
+
+Lihat alur deployment lengkap:
+  less deploy.alur
+
+Lihat daftar opsi deployment yang dijelaskan dalam source:
+  sed -n '150,185p' deploy.sh
+
+Catatan: deploy.sh tidak menyediakan flag --help.
+
+
+2. MENJALANKAN MYSQL SENTRAL (ladock_mysql)
+-------------------------------------------
+
+Mulai/siapkan container, volume data, dan network ladock_net:
+  ./central_db.sh start
+
+Periksa status:
+  ./central_db.sh status
+  docker ps --filter name=ladock_mysql
+
+Menghentikan container MySQL (data tetap disimpan):
+  ./central_db.sh stop
+
+Menjalankan client MySQL di container:
+  docker exec -it ladock_mysql mysql -uroot -p
+
+Saat diminta, masukkan password secara interaktif. Jangan menaruh password
+sebagai argumen -pPASSWORD pada command yang disimpan di history.
+
+
+3. MENJALANKAN phpMyAdmin (ladock_phpmyadmin)
+---------------------------------------------
+
+Jalankan MySQL sentral terlebih dahulu agar network ladock_net tersedia:
+  ./central_db.sh start
+
+Pembuatan container pertama kali:
+  docker run -d --name ladock_phpmyadmin --restart unless-stopped \
+    --network ladock_net -p 8095:80 \
+    -e PMA_HOST=ladock_mysql phpmyadmin/phpmyadmin
+
+Buka http://localhost:8095. Gunakan host database ladock_mysql pada login
+phpMyAdmin dan akun database yang telah dikonfigurasi untuk instalasi.
+
+Periksa status dan log:
+  docker ps -a --filter name=ladock_phpmyadmin
+  docker logs --tail 50 ladock_phpmyadmin
+
+Jika container sudah dibuat sebelumnya dan sedang berhenti:
+  docker start ladock_phpmyadmin
+
+Untuk menghentikannya:
+  docker stop ladock_phpmyadmin
+
+Opsi --restart unless-stopped membuat container berjalan kembali setelah
+restart Docker/host kecuali dihentikan secara eksplisit.
+
+
+4. MENJALANKAN DASHBOARD LADOCK
+-------------------------------
+
+Mulai di background pada port default 9090:
+  ./scripts/start_ui.sh start
+
+Mulai pada port khusus:
+  ./scripts/start_ui.sh start 9091
+
+Mode foreground (berhenti saat proses dihentikan):
+  ./scripts/start_ui.sh run 9090
+
+Operasi lain:
+  ./scripts/start_ui.sh status
+  ./scripts/start_ui.sh logs
+  ./scripts/start_ui.sh restart
+  ./scripts/start_ui.sh stop
+
+URL default: http://localhost:9090. File log launcher: /tmp/ladock_monitor.log.
+
+
+5. DEPLOY APLIKASI
+------------------
+
+Monolith dari direktori:
+  ./deploy.sh /path/absolut/ke/aplikasi
+
+Monolith dengan port HTTP, port MySQL host, dan versi PHP:
+  ./deploy.sh /path/absolut/ke/aplikasi 8080 3310 8.2
+
+Deployment langsung dari arsip yang didukung (.zip, .tar.gz, .tgz, .tar.bz2):
+  ./deploy.sh --archive=/path/absolut/ke/aplikasi.zip
+
+Arsip cPanel:
+  ./deploy.sh --cpmove=/path/absolut/ke/cpmove-akun.tar.gz
+
+Scan status service tanpa men-deploy:
+  ./deploy.sh /path/absolut/ke/aplikasi --check-only
+
+Mode microservices:
+  ./deploy.sh /path/absolut/ke/root-service --mode=microservice
+
+Mode microservices dengan port awal dan filter service:
+  ./deploy.sh /path/absolut/ke/root-service --mode=microservice \
+    --base-app-port=8081 --include-service=auth,api --max-depth=5
+
+Flags yang sering dipakai:
+  --skip-import             Jangan import dump database otomatis.
+  --dump=/path/backup.sql   Tentukan dump SQL yang akan digunakan.
+  --force-import            Paksa import dump database.
+  --replace-existing        Ganti deployment yang sudah ada (arsip dibackup dahulu).
+  --resume-existing         Lanjutkan deployment aplikasi yang sudah ada.
+  --memory-limit=1G         Batas memori tiap service.
+  --all-services            Deploy semua service yang ditemukan.
+  --exclude-service=nama    Kecualikan service tertentu.
+
+Log deployment dibuat di logs/. File dan port aktual mengikuti config.json.
+
+
+6. DATABASE: BACKUP DAN RESTORE
+-------------------------------
+
+Backup DB default ke mysql/db/<nama_aplikasi>/:
+  ./scripts/db_dump.sh nama_aplikasi
+
+Backup dengan nama DB dan folder tujuan khusus:
+  ./scripts/db_dump.sh nama_aplikasi nama_database /path/tujuan
+
+Restore dari dump default mysql/db/<nama_aplikasi>/data.sql:
+  ./scripts/db_restore.sh nama_aplikasi
+
+Restore dari SQL khusus atau ke nama DB berbeda:
+  ./scripts/db_restore.sh nama_aplikasi /path/backup.sql nama_database
+
+Sebelum restore ke database berisi data penting, buat backup terlebih dahulu
+dan pastikan dump serta database tujuan sudah benar.
+
+
+7. UTILITAS PYTHON YANG DAPAT DIJALANKAN LANGSUNG
+-------------------------------------------------
+
+Cari aplikasi Laravel di dalam direktori:
+  python3 scripts/find_laravel_projects.py /path/yang/akan/discan
+
+Deteksi runtime/stack dan simpan hasil:
+  python3 scripts/detect_stack.py /path/ke/aplikasi \
+    --output /path/ke/aplikasi/stack.json
+
+Deteksi versi PHP dari composer.json:
+  python3 scripts/detect_php_version.py /path/ke/aplikasi/composer.json
+
+Temukan microservices di bawah sebuah root:
+  python3 scripts/find_microservices.py /path/ke/root-service 5
+
+Evaluasi service yang masih digunakan:
+  python3 scripts/check_service_usage.py /path/ke/root-service --report
+
+Ekstrak arsip project:
+  python3 scripts/extract_archive.py /path/backup.zip \
+    /path/hasil-ekstrak /path/tujuan-dump-db
+
+Ekstrak backup cPanel:
+  python3 scripts/extract_cpmove.py /path/cpmove-akun.tar.gz \
+    /path/hasil/project
+
+Cari port host yang tersedia:
+  python3 scripts/find_free_ports.py --start 8080 --count 3
+
+Normalisasi URL aset template agar menggunakan file lokal:
+  python3 scripts/normalize_assets.py /path/ke/aplikasi/src
+
+PERHATIAN: normalize_assets.py mengubah file template langsung. Tinjau diff
+dan siapkan salinan/commit sebelum menjalankannya pada aplikasi penting.
+
+Baca atau ubah key sederhana dalam file dotenv:
+  python3 scripts/env_config.py get --file /path/ke/.env DB_HOST
+  python3 scripts/env_config.py set --file /path/ke/.env \
+    --key DB_HOST --value ladock_mysql
+
+Pilih lini Composer berdasarkan versi PHP:
+  python3 scripts/select_composer_version.py 8.2
+
+
+8. UTILITAS PENDUKUNG DEPLOYMENT
+--------------------------------
+
+Helper berikut biasanya dipanggil otomatis oleh deploy.sh atau dashboard;
+jalankan --help untuk detail argumen sebelum penggunaan manual:
+
+  scripts/deploy_batch.py              Simpan, jalankan, dan lanjutkan antrean deploy.
+  scripts/runtime_build.py             Buat Dockerfile/runtime metadata proyek.
+  scripts/generate_compose.py           Buat Compose mode microservices.
+  scripts/generate_runtime_compose.py   Buat Compose untuk runtime non-default.
+  scripts/generate_gateway_conf.py      Buat konfigurasi reverse proxy Apache.
+  scripts/add_gateway_to_compose.py     Tambah konfigurasi gateway ke Compose.
+  scripts/db_import.py                 Import dump SQL ke database deployment.
+  scripts/db_credentials.py             Buat username DB service yang unik.
+  scripts/check_duplicate_deploy.py    Cegah deployment dengan nama duplikat.
+  scripts/legacy_db_config.py           Sesuaikan konfigurasi DB aplikasi PHP lama.
+  scripts/update_adodb_config.py        Perbaiki konfigurasi ADOdb/PHP legacy.
+  scripts/update_wordpress_config.py    Sesuaikan konfigurasi WordPress.
+
+Beberapa helper menulis file atau memerlukan konteks deployment yang lengkap.
+Untuk script berbasis argparse, gunakan --help; script dengan argumen posisi
+menjelaskan formatnya pada docstring atau pesan Usage. Backup file project
+sebelum menjalankan helper yang mengubah konfigurasi.
+
+
+9. MENGHENTIKAN APLIKASI DAN PENGUJIAN
+--------------------------------------
+
+Hentikan container aplikasi berdasarkan nama atau path deploy:
+  ./destroy.sh nama_aplikasi
+
+Perintah ini menghentikan container aplikasi saja; source, image, dump, volume,
+dan database sentral tidak dihapus.
+
+Jalankan seluruh test Python:
+  python3 -m pytest -q tests
+
+Jalankan test struktur deploy shell:
+  bash tests/test_deploy_structure.sh
+
+
+10. CATATAN KONFIGURASI
+-----------------------
+
+- config.json mengatur direktori deployment, port default, nama container/network,
+  dan pengaturan dashboard.
+- .ladock_db.env dapat menyimpan pengaturan lokal seperti container/port DB.
+  Jaga kredensial di file ini dan jangan publikasikan nilainya.
+- mysql/README.md menjelaskan akses, penyimpanan dump, backup, dan restore DB.
+- deploy.alur berisi urutan internal deploy.sh.
+- Jangan menghapus atau mengedit datadir MySQL saat container berjalan.
